@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DayMark: your day, scored</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef3f8;--card:#fff;--ink:#14213d;--mute:#56627a;--sun:#f2a900;--line:#cfd9e6}
+@media(prefers-color-scheme:dark){:root{--bg:#14213d;--card:#1d2c4f;--ink:#f1f5fb;--mute:#aab6ce;--line:#34456b;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:560px;margin:auto;padding:24px 18px 60px}
+h1{font-size:2.4rem;line-height:1.05;margin:24px 0 8px}
+h2{font-size:1.2rem;margin:28px 0 8px}
+p{color:var(--mute)}
+[hidden]{display:none!important}
+input,button{font:inherit;width:100%;padding:12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);margin-top:8px}
+button{background:var(--sun);border:0;color:#14213d;font-weight:800;cursor:pointer}
+button.plain{background:none;color:var(--ink);border:1px solid var(--line)}
+label.task{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}
+label.task input{width:22px;height:22px;margin:0;flex:none;accent-color:var(--sun)}
+label.task small{display:block;color:var(--mute)}
+label.task:has(:checked) span{text-decoration:line-through;opacity:.6}
+#pct{font-size:5rem;font-weight:800;line-height:1}
+progress{width:100%;height:12px;accent-color:var(--sun)}
+.stats{display:flex;gap:8px}
+.stats div{flex:1;background:var(--card);border-radius:8px;padding:10px}
+.stats b{display:block;font-size:1.5rem}
+</style>
+</head>
+<body>
+<main>
+<section id="home">
+  <h1>Mark your day. See how far you’ve gone.</h1>
+  <p>DayMark holds your flexible timetable. Tick what you finish and get your score for the day, week, month and year.</p>
+  <h2>Log in</h2>
+  <form id="auth">
+    <input id="email" type="email" placeholder="Email" aria-label="Email" required>
+    <input id="pass" type="password" placeholder="Password (6 or more characters)" aria-label="Password" minlength="6" required>
+    <button>Log in</button>
+    <button type="button" class="plain" id="signup">Create account</button>
+  </form>
+  <button class="plain" id="demo" hidden>Try the demo on this device</button>
+  <p id="msg" role="status"></p>
+</section>
+
+<section id="app" hidden>
+  <input type="date" id="date" aria-label="Day">
+  <div id="pct">0%</div>
+  <progress id="bar" max="100" value="0" aria-label="Day progress"></progress>
+  <p id="count"></p>
+  <div id="list"></div>
+  <p id="err" role="alert"></p>
+  <h2>How far you’ve gone</h2>
+  <div class="stats">
+    <div>Week<b id="week">0%</b></div>
+    <div>Month<b id="month">0%</b></div>
+    <div>Year<b id="year">0%</b></div>
+  </div>
+  <button class="plain" id="out">Log out</button>
+</section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// Paste your two Supabase values here
+const SUPABASE_URL = "";
+const SUPABASE_KEY = ""; // the public "anon" key only, never the service_role key
+
+const db = SUPABASE_URL ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+const $ = id => document.getElementById(id);
+const MWF = ["3:45|Prayer","4:15|Cyber study (30 minutes or more)","5:45|Exercise","7:00|Work","4:00 pm|Private lessons","6:00 pm|Labs, internship or research","8:00 pm|Dinner and meeting if any","9:45 pm|Sleep on time"];
+const PLAN = [
+ ["3:45|Prayer","4:15|Cyber study or extra rest","5:45|Church","12:00|Free time","4:00 pm|Assignments","6:00 pm|Weekly review","9:45 pm|Sleep on time"],
+ MWF,
+ ["3:45|Prayer","4:15|Cyber study","5:45|Exercise","7:00|Work","3:30 pm|Internship tasks","6:00 pm|TS Academy","9:45 pm|Sleep on time"],
+ MWF,
+ ["3:45|Prayer","4:15|Cyber study","5:45|Exercise","7:00|Work","3:30 pm|Internship and labs","7:00 pm|Meeting","9:45 pm|Sleep on time"],
+ MWF,
+ ["3:45|Prayer","4:15|Cyber study","6:30|Exercise","11:00|TS Academy","2:00 pm|Free classes","4:00 pm|Choir practice","9:45 pm|Sleep on time"]
+];
+const iso = d => new Date(d - d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const parse = s => new Date(s + "T12:00:00");
+let done = new Set(), demo = false;   // entries look like "2026-12-24|Prayer"
+
+async function load(){
+  $("err").textContent = "";
+  if(demo){
+    try{done = new Set(JSON.parse(localStorage.getItem("daymark") || "[]"))}catch{}
+  }else{
+    done = new Set();
+    const from = new Date().getFullYear() + "-01-01";
+    for(let i=0;;i+=1000){
+      const {data,error} = await db.from("ticks").select("day,task").gte("day",from).order("day").order("task").range(i,i+999);
+      if(error){$("err").textContent = "Couldn't load your ticks: " + error.message; return}
+      data.forEach(r => done.add(r.day + "|" + r.task));
+      if(data.length < 1000) break;
+    }
+  }
+  $("home").hidden = true; $("app").hidden = false;
+  render();
+}
+
+function render(){
+  const day = $("date").value, tasks = PLAN[parse(day).getDay()];
+  $("list").replaceChildren(...tasks.map(t => {
+    const [time,name] = t.split("|"), key = day + "|" + name;
+    const l = document.createElement("label"); l.className = "task";
+    l.innerHTML = `<input type="checkbox"><span>${name}<small>${time}</small></span>`;
+    const box = l.firstChild; box.checked = done.has(key);
+    box.onchange = () => tick(key, box);
+    return l;
+  }));
+  score();
+}
+
+async function tick(key, box){
+  const on = box.checked, [day,task] = key.split("|");
+  on ? done.add(key) : done.delete(key);
+  score(); $("err").textContent = "";
+  if(demo){
+    try{localStorage.setItem("daymark", JSON.stringify([...done]))}catch{$("err").textContent = "This browser can't save the demo."}
+    return;
+  }
+  const {error} = on ? await db.from("ticks").upsert({day,task})
+                     : await db.from("ticks").delete().match({day,task});
+  if(error){
+    on ? done.delete(key) : done.add(key);
+    render(); $("err").textContent = "Not saved. Check your connection and tick again.";
+  }
+}
+
+// Percentage from a start date to today, counting from your first tick
+function percent(start){
+  const first = [...done].sort()[0];
+  if(!first) return 0;
+  let d = parse(iso(start)), f = parse(first.slice(0,10)), total = 0, got = 0;
+  if(f > d) d = f;
+  for(const end = iso(new Date()); iso(d) <= end; d.setDate(d.getDate()+1))
+    PLAN[d.getDay()].forEach(t => { total++; if(done.has(iso(d)+"|"+t.split("|")[1])) got++ });
+  return total ? Math.round(got/total*100) : 0;
+}
+
+function score(){
+  const day = $("date").value, tasks = PLAN[parse(day).getDay()];
+  const n = tasks.filter(t => done.has(day+"|"+t.split("|")[1])).length;
+  const p = Math.round(n/tasks.length*100);
+  $("pct").textContent = p + "%"; $("bar").value = p;
+  $("count").textContent = `${n} of ${tasks.length} done`;
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth();
+  $("week").textContent = percent(new Date(y,m,now.getDate()-(now.getDay()+6)%7)) + "%";
+  $("month").textContent = percent(new Date(y,m,1)) + "%";
+  $("year").textContent = percent(new Date(y,0,1)) + "%";
+}
+
+async function login(create){
+  if(!db){$("msg").textContent = "Accounts aren't connected yet. Use the demo for now."; return}
+  if(!$("auth").reportValidity()) return;
+  const creds = {email:$("email").value, password:$("pass").value};
+  const {data,error} = create ? await db.auth.signUp(creds) : await db.auth.signInWithPassword(creds);
+  if(error) $("msg").textContent = error.message;
+  else if(!data.session) $("msg").textContent = "Check your email to confirm, then log in.";
+  else load();
+}
+
+$("date").value = iso(new Date()); $("date").max = $("date").value;
+$("date").onchange = () => { if(!$("date").value) $("date").value = iso(new Date()); render() };
+$("auth").onsubmit = e => { e.preventDefault(); login(false) };
+$("signup").onclick = () => login(true);
+$("demo").onclick = () => { demo = true; load() };
+$("out").onclick = async () => { if(!demo) await db.auth.signOut(); location.reload() };
+if(!db) $("demo").hidden = false;
+else db.auth.getSession().then(({data}) => data.session && load());
+</script>
+</body>
+</html>
