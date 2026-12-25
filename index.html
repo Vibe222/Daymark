@@ -6,52 +6,35 @@
 <title>DayMark: your day, scored</title>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap" rel="stylesheet">
 <style>
-#rain{position:fixed;inset:0;z-index:-1;opacity:.25}
-#boot{position:fixed;inset:0;z-index:9;background:#000;color:#39ff88;padding:24px;white-space:pre-wrap}
-#app #pct{width:210px;height:210px;margin:20px auto;border-radius:50%;display:grid;place-items:center;font-size:3.5rem;background:radial-gradient(closest-side,#020805 83%,transparent 85%),conic-gradient(#39ff88 calc(var(--p,0)*1%),#12351f 0)}
+@import url("https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap");
+:root{--g:#39ff88;--ink:#d6ffe6;--mute:#78b893;--line:#1d6b41;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;min-height:100vh;color:var(--ink);font:16px/1.5 "Share Tech Mono",monospace;background:#020805}
+main{position:relative;max-width:600px;margin:auto;padding:24px 18px 60px}
+h1,h2,#pct,.stats b{color:var(--g);text-shadow:0 0 12px #39ff8899;text-transform:uppercase}
+h2::before{content:"> "}
+p{color:var(--mute)}
+input,button{font:inherit;width:100%;margin-top:8px;padding:12px;border:1px solid var(--line);background:#06140c;color:var(--ink)}
+button{background:var(--g);color:#02150a;text-transform:uppercase;letter-spacing:2px;cursor:pointer}
+button.plain{background:transparent;color:var(--g)}
+label.task{display:flex;gap:12px;padding:12px;margin-top:8px;border:1px solid var(--line);border-left:4px solid var(--g);background:#06140c;cursor:pointer}
+label.task input{width:22px;height:22px;margin:0;padding:0;flex:none;accent-color:var(--g)}
+label.task small{display:block;color:var(--mute)}
+label.task:has(:checked){opacity:.55}
+label.task:has(:checked) span::after{content:" [DONE]";color:var(--g)}
+#pct{width:210px;height:210px;margin:20px auto;border-radius:50%;display:grid;place-items:center;font-size:3.5rem;background:radial-gradient(closest-side,#020805 83%,transparent 85%),conic-gradient(#39ff88 calc(var(--p,0)*1%),#12351f 0)}
 #bar{display:none}
-#rank,#clock{text-align:center;letter-spacing:2px}
-#rank{font-size:1.3rem}
+#rank,#count{text-align:center}
+#clock{text-align:center;color:var(--g)}
+.stats{display:flex;gap:8px}
+.stats div{flex:1;border:1px solid var(--line);background:#06140c;padding:10px}
+.stats b{display:block;font-size:1.6rem}
+#rain{position:fixed;inset:0;opacity:.2;pointer-events:none}
 </style>
-<canvas id="rain" aria-hidden="true"></canvas>
-<div id="boot" aria-hidden="true"></div>
-<script>
-(()=>{
-const el=id=>document.getElementById(id), calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
-
-const lines=["> booting DAYMARK...","> loading your mission...","> excuses: BLOCKED","> ready."];
-let i=0; const boot=el("boot"), end=()=>boot.remove();
-boot.onclick=end;
-const type=setInterval(()=>{ if(i<lines.length) boot.textContent+=lines[i++]+"\n"; else {clearInterval(type); end()} }, calm?0:450);
-
-const rank=document.createElement("p"), clock=document.createElement("p");
-rank.id="rank"; clock.id="clock"; el("pct").after(rank,clock);
-const update=()=>{
-  const p=parseInt(el("pct").textContent)||0;
-  el("pct").style.setProperty("--p",p);
-  const [name,color]=p==100?["LEGEND: MISSION COMPLETE","#39ff88"]:p>=70?["OPERATOR: KEEP PUSHING","#39ff88"]:p>=30?["ROOKIE: NOT ENOUGH","#ffc233"]:["DANGER: DAY SLIPPING","#ff4d5e"];
-  rank.textContent=name; rank.style.color=color;
-};
-new MutationObserver(update).observe(el("pct"),{childList:true}); update();
-
-setInterval(()=>{
-  const now=new Date(), bed=new Date(); bed.setHours(21,45,0,0);
-  const s=Math.max(0,Math.floor((bed-now)/1000)), two=n=>String(n).padStart(2,"0");
-  clock.textContent=s?TIME LEFT TODAY ${two(s/3600|0)}:${two((s/60|0)%60)}:${two(s%60)}:"SHUTDOWN TIME. GO TO SLEEP.";
-},1000);
-
-const c=el("rain"), x=c.getContext("2d"); let drops=[];
-const size=()=>{c.width=innerWidth; c.height=innerHeight; drops=Array(Math.ceil(c.width/16)).fill(0)};
-size(); onresize=size;
-if(!calm) setInterval(()=>{
-  x.fillStyle="rgba(2,8,5,.12)"; x.fillRect(0,0,c.width,c.height);
-  x.fillStyle="#39ff88"; x.font="14px monospace";
-  drops.forEach((y,n)=>{ x.fillText(Math.random()>.5?"1":"0",n*16,y*16); drops[n]=y*16>c.height&&Math.random()>.97?0:y+1 });
-},60);
-})();
-</script>
 </head>
 <body>
+<canvas id="rain" aria-hidden="true"></canvas>
 <main>
 <section id="home">
   <h1>Mark your day. See how far you’ve gone.</h1>
@@ -70,6 +53,8 @@ if(!calm) setInterval(()=>{
 <section id="app" hidden>
   <input type="date" id="date" aria-label="Day">
   <div id="pct">0%</div>
+  <p id="rank"></p>
+  <p id="clock"></p>
   <progress id="bar" max="100" value="0" aria-label="Day progress"></progress>
   <p id="count"></p>
   <div id="list"></div>
@@ -194,6 +179,31 @@ $("demo").onclick = () => { demo = true; load() };
 $("out").onclick = async () => { if(!demo) await db.auth.signOut(); location.reload() };
 if(!db) $("demo").hidden = false;
 else db.auth.getSession().then(({data}) => data.session && load());
+</script>
+<script>
+(()=>{
+const el=id=>document.getElementById(id);
+const update=()=>{
+  const p=parseInt(el("pct").textContent)||0;
+  el("pct").style.setProperty("--p",p);
+  el("rank").textContent=p==100?"LEGEND: MISSION COMPLETE":p>=70?"OPERATOR: KEEP PUSHING":p>=30?"ROOKIE: NOT ENOUGH":"DANGER: DAY SLIPPING";
+};
+new MutationObserver(update).observe(el("pct"),{childList:true}); update();
+setInterval(()=>{
+  const now=new Date(), bed=new Date(); bed.setHours(21,45,0,0);
+  const s=Math.max(0,Math.floor((bed-now)/1000)), two=n=>String(n).padStart(2,"0");
+  el("clock").textContent=s?`TIME LEFT TODAY ${two(s/3600|0)}:${two((s/60|0)%60)}:${two(s%60)}`:"SHUTDOWN TIME. GO TO SLEEP.";
+},1000);
+if(matchMedia("(prefers-reduced-motion:reduce)").matches) return;
+const c=el("rain"), x=c.getContext("2d"); let drops=[];
+const size=()=>{c.width=innerWidth; c.height=innerHeight; drops=Array(Math.ceil(c.width/16)).fill(0)};
+size(); onresize=size;
+setInterval(()=>{
+  x.fillStyle="rgba(2,8,5,.12)"; x.fillRect(0,0,c.width,c.height);
+  x.fillStyle="#39ff88"; x.font="14px monospace";
+  drops.forEach((y,n)=>{ x.fillText(Math.random()>.5?"1":"0",n*16,y*16); drops[n]=y*16>c.height&&Math.random()>.97?0:y+1 });
+},60);
+})();
 </script>
 </body>
 </html>
