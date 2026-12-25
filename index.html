@@ -93,7 +93,7 @@ async function load(){
     const from = new Date().getFullYear() + "-01-01";
     for(let i=0;;i+=1000){
       const {data,error} = await db.from("ticks").select("day,task").gte("day",from).order("day").order("task").range(i,i+999);
-      if(error){$("err").textContent = "Couldn't load your ticks: " + error.message; return}
+      if(error){$("err").textContent = "Couldn't load your ticks: " + error.message; break}
       data.forEach(r => done.add(r.day + "|" + r.task));
       if(data.length < 1000) break;
     }
